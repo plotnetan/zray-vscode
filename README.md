@@ -1,5 +1,8 @@
 # Zray for ABAP (VS Code)
 
+> **Not an SAP product.** This extension is independent: it is not made, endorsed or supported by SAP SE, and has no
+> legal or business relationship with SAP. See [Trademarks and independence](#trademarks-and-independence).
+
 Zray's ABAP findings, fixes and views in VS Code:
 
 - **Beside SAP's [ABAP Development Tools for VS Code](https://marketplace.visualstudio.com/items?itemName=SAPSE.adt-vscode)**
@@ -56,6 +59,16 @@ in the hover.
 | `zray.lsp` | options of `zray lsp` (minSeverity, rules, release, server, ...) |
 
 Zray's rules follow your Zray license (editions as in Zray); the extension and companion mode are free.
+
+## Trademarks and independence
+
+Zray and this extension are independent products. They are not part of SAP, and are not developed, sponsored,
+endorsed, certified or supported by SAP SE or its affiliates; there is no legal, contractual or business relationship
+between Zray and SAP. SAP's ABAP Development Tools for VS Code is SAP's own product, installed and licensed
+separately under SAP's terms; this extension only works beside it through VS Code's public extension API.
+
+SAP, ABAP and the other SAP product names mentioned here are trademarks or registered trademarks of SAP SE (or an SAP
+affiliate company) in Germany and other countries. They are used only to describe what this extension works with.
 
 ## Development
 
