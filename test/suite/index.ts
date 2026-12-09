@@ -78,6 +78,33 @@ function hoverText(h: vscode.Hover[]): string {
     .join('\n');
 }
 
+/** A zray server is the context (ZRAY_E2E_SERVER, the request gate lab: package ZRAYL_GATE): the language server
+ * pulls it at the start, and an object of the pulled code opened through SAP's tree shows the findings. */
+async function serverLeg(sap: SapFs): Promise<void> {
+  const cache = process.env.ZRAY_E2E_CACHE!;
+  const pulled = await until('the pull of the zray server', () => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(cache, '.zray', 'server-pull.json'), 'utf8')) as { generation: number; built: string };
+    } catch {
+      return undefined;
+    }
+  });
+  const server = JSON.parse(fs.readFileSync(path.join(cache, 'zray.json'), 'utf8')) as { server: { url: string; landscape: string } };
+  console.log(`zray server: ${server.server.url} ${server.server.landscape}, generation ${pulled.generation} built ${pulled.built}`);
+  const src = path.join(cache, 'src', 'zrayl_gate', 'ZRAYL_GATE_B.abap');
+  const prog = `/repotree-v1/${DEST}/System Library/ZRAYL_GATE/Source Code Library/Programs/ZRAYL_GATE_B/zrayl_gate_b.prog.abap`;
+  sap.set(prog, await until('the pulled ZRAYL_GATE_B', () => (fs.existsSync(src) ? fs.readFileSync(src, 'utf8') : undefined)));
+  vscode.workspace.registerFileSystemProvider('abap', sap, { isCaseSensitive: true, isReadonly: true });
+  const uri = vscode.Uri.from({ scheme: 'abap', path: prog });
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+  const d = await until('SEC-006 on ZRAYL_GATE_B', () => {
+    const z = zray(uri);
+    return z?.some((x) => code(x) === 'SEC-006') ? z : undefined;
+  });
+  assert.ok(!d.some(isParseError), `parse errors: ${d.map(code)}`);
+  console.log(`companion on the server's code: ${d.map(code).join(' ')}`);
+}
+
 export async function run(): Promise<void> {
   const fixture = process.env.ZRAY_E2E_FIXTURE!;
   const ws = process.env.ZRAY_E2E_WS!;
@@ -94,6 +121,11 @@ export async function run(): Promise<void> {
 
   // ---- companion: SAP's documents
   const sap = new SapFs();
+  if (process.env.ZRAY_E2E_SERVER) {
+    await serverLeg(sap);
+    console.log('e2e (zray server): ok');
+    return;
+  }
   sap.set(PROGRAM, fs.readFileSync(path.join(fixture, 'zlsp_demo.prog.abap'), 'utf8'));
   sap.set(
     NEW_CLASS,

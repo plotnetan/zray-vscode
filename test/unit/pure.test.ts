@@ -212,6 +212,12 @@ test('server: settings, system per SAP system, zray.json without the token', () 
   assert.equal(mcpUrl(c), 'https://z.example/mcp/ERP');
   // the context of a folder: the server's, a download's, or none; with the analysis' time
   assert.deepEqual(contextState(dir), { source: 'server', analyzed: undefined, url: 'https://z.example' });
+  // after a pull: the server's generation and when the server built it, not when the pull wrote the run
+  fs.mkdirSync(path.join(dir, '.zray', 'run'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.zray', 'run', 'files.jsonl'), '');
+  fs.writeFileSync(path.join(dir, '.zray', 'server-pull.json'), JSON.stringify({ generation: 3, built: '2026-12-08T16:01:46Z' }));
+  assert.equal(describeContext(contextState(dir)), 'zray server https://z.example, generation 3 (analysis 2026-12-08 16:01 UTC)');
+  fs.rmSync(path.join(dir, '.zray'), { recursive: true });
   const dl = fs.mkdtempSync(path.join(os.tmpdir(), 'zray-dl-'));
   assert.equal(describeContext(contextState(dl)), 'nothing downloaded');
   fs.mkdirSync(path.join(dl, '.zray', 'run'), { recursive: true });

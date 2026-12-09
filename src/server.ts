@@ -123,10 +123,13 @@ export function mcpUrl(c: ServerConfig): string {
 export interface ContextState {
   /** `server`: the zray server fills the folder; `download`: Zray's extraction did; `none`: nothing yet */
   source: 'server' | 'download' | 'none';
-  /** when its analysis was written (`.zray/run/files.jsonl`) */
+  /** when its analysis was made: for `server` when the server built the generation (`.zray/server-pull.json`,
+   * written by `zray server-pull`), else when the run was written (`.zray/run/files.jsonl`) */
   analyzed?: Date;
   /** the server's address, for `server` */
   url?: string;
+  /** the server's generation the folder holds */
+  generation?: number;
 }
 
 /** Where a system folder's context comes from, and the time of its analysis. */
@@ -139,7 +142,18 @@ export function contextState(folder: string): ContextState {
   }
   try {
     const v = JSON.parse(fs.readFileSync(path.join(folder, 'zray.json'), 'utf8')) as { server?: { url?: unknown } };
-    if (v.server && typeof v.server === 'object') return { source: 'server', analyzed, url: String(v.server.url ?? '') };
+    if (v.server && typeof v.server === 'object') {
+      const s: ContextState = { source: 'server', analyzed, url: String(v.server.url ?? '') };
+      try {
+        const p = JSON.parse(fs.readFileSync(path.join(folder, '.zray', 'server-pull.json'), 'utf8')) as { built?: unknown; generation?: unknown };
+        const built = typeof p.built === 'string' ? new Date(p.built) : undefined;
+        if (built && !isNaN(built.getTime())) s.analyzed = built;
+        if (typeof p.generation === 'number') s.generation = p.generation;
+      } catch {
+        /* not pulled yet, or by an older zray */
+      }
+      return s;
+    }
   } catch {
     /* no zray.json or not JSON */
   }
@@ -149,7 +163,7 @@ export function contextState(folder: string): ContextState {
 /** A context state in a few words: "zray server https://z (analysis 2026-12-09 10:15)", "download (analysis ...)". */
 export function describeContext(s: ContextState): string {
   const when = s.analyzed ? ` (analysis ${s.analyzed.toISOString().slice(0, 16).replace('T', ' ')} UTC)` : ' (no analysis yet)';
-  if (s.source === 'server') return `zray server ${s.url ?? ''}${when}`;
+  if (s.source === 'server') return `zray server ${s.url ?? ''}${s.generation !== undefined ? `, generation ${s.generation}` : ''}${when}`;
   if (s.source === 'download') return `download${when}`;
   return 'nothing downloaded';
 }

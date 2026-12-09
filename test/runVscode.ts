@@ -4,11 +4,22 @@
 // Without SAP: the suite serves an `abap:` file system with SAP's URI layout itself; SAP's destinations file is in
 // a test home folder; the "downloaded" system is the Zray LSP fixture. The zray binary: ZRAY_BIN, else the debug
 // build of the Zray repository beside this one.
+//
+// ZRAY_E2E_SERVER="<url> <landscape> <system>": a running zray server is the system's context instead (its token, if
+// it needs one, in ZRAY_SERVER_TOKEN): the language server pulls it, and the suite checks the pulled code beside SAP.
 
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { runTests } from '@vscode/test-electron';
+
+/** The settings of ZRAY_E2E_SERVER: SAP's system TST is the server's `<system>`. */
+function serverSettings(): Record<string, unknown> {
+  const [url, landscape, system] = (process.env.ZRAY_E2E_SERVER ?? '').split(/\s+/).filter(Boolean);
+  if (!url) return {};
+  if (!landscape || !system) throw new Error('ZRAY_E2E_SERVER="<url> <landscape> <system>"');
+  return { 'zray.server.url': url, 'zray.server.landscape': landscape, 'zray.server.systems': { TST: system } };
+}
 
 async function main(): Promise<void> {
   const repo = path.resolve(__dirname, '..');
@@ -60,6 +71,7 @@ async function main(): Promise<void> {
       'zray.manifestUrl': '',
       'zray.cacheDir': cache,
       'zray.lsp': { release: 758 },
+      ...serverSettings(),
     }),
   );
   try {
@@ -69,7 +81,15 @@ async function main(): Promise<void> {
       extensionDevelopmentPath: repo,
       extensionTestsPath: path.join(__dirname, 'suite', 'index.js'),
       launchArgs: [workspace, '--user-data-dir', userData, '--disable-extensions', '--skip-welcome', '--skip-release-notes'],
-      extensionTestsEnv: { ZRAY_LOG_FILE: path.join(root, 'zray.log'), USERPROFILE: home, HOME: home, ZRAY_E2E_FIXTURE: path.join(fixture, 'src'), ZRAY_E2E_WS: ws },
+      extensionTestsEnv: {
+        ZRAY_LOG_FILE: path.join(root, 'zray.log'),
+        USERPROFILE: home,
+        HOME: home,
+        ZRAY_E2E_FIXTURE: path.join(fixture, 'src'),
+        ZRAY_E2E_WS: ws,
+        ZRAY_E2E_CACHE: path.join(cache, 'TST-001'),
+        ZRAY_E2E_SERVER: process.env.ZRAY_E2E_SERVER ?? '',
+      },
     });
   } catch (e) {
     const log = path.join(root, 'zray.log');
