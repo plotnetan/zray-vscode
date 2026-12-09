@@ -10,6 +10,8 @@ import { binaryName, download, newestLocal, platformKey, sha256 } from '../../sr
 import { destinationOfPath, parseDestinations, systemFolder, sysArgs } from '../../src/destinations';
 import { describeEvent } from '../../src/run';
 import { extractFromZip, listZip } from '../../src/unzip';
+import { gateItems, gatePage, hasServerFile, pullArgs, serverConfig, serverSystem, writeServerFile } from '../../src/server';
+import { framePage, objectOfFile, viewerUrl, viewPath } from '../../src/viewer';
 
 /** SAP's destinations file as its wizard writes it (Phase 0, A4H). */
 const A4H = JSON.stringify({
@@ -150,4 +152,56 @@ test('download: checked against its SHA-256, older versions removed, a mismatch 
   assert.equal(newestLocal(storage), p, 'the version before stays');
   await assert.rejects(download(storage, 'https://r/manifest.json', get(Buffer.from('{"version":"1"}'))), /no Zray release/);
   fs.rmSync(storage, { recursive: true, force: true });
+});
+
+test('server: settings, system per SAP system, zray.json without the token', () => {
+  const s: Record<string, unknown> = { 'server.url': 'https://z.example/', 'server.landscape': 'ERP', 'server.systems': { q01: 'QAS' } };
+  const c = serverConfig((k) => s[k]);
+  assert.ok(c);
+  assert.equal(c.url, 'https://z.example');
+  assert.equal(serverSystem(c, 'Q01'), 'QAS');
+  assert.equal(serverSystem(c, 'D01'), 'DEV');
+  assert.equal(serverConfig((k) => (k === 'server.url' ? 'https://z' : undefined)), undefined, 'no landscape: none');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zray-srv-'));
+  fs.writeFileSync(path.join(dir, 'zray.json'), JSON.stringify({ enabledRules: ['X'], server: { token: 'secret', everyMinutes: 10 } }));
+  assert.equal(hasServerFile(dir), true);
+  assert.equal(writeServerFile(dir, c, 'QAS'), 'written');
+  assert.equal(writeServerFile(dir, c, 'QAS'), 'same');
+  const j = JSON.parse(fs.readFileSync(path.join(dir, 'zray.json'), 'utf8'));
+  assert.deepEqual(j.enabledRules, ['X']);
+  assert.deepEqual(j.server, { everyMinutes: 10, url: 'https://z.example', landscape: 'ERP', system: 'QAS' });
+  assert.equal(hasServerFile(fs.mkdtempSync(path.join(os.tmpdir(), 'zray-srv-'))), false);
+  const commented = fs.mkdtempSync(path.join(os.tmpdir(), 'zray-srv-'));
+  const mine = '// mine\n{ "enabledRules": [] }\n';
+  fs.writeFileSync(path.join(commented, 'zray.json'), mine);
+  assert.equal(writeServerFile(commented, c, 'DEV'), 'unreadable');
+  assert.equal(fs.readFileSync(path.join(commented, 'zray.json'), 'utf8'), mine, 'left alone');
+  const g = gateItems({ results: [{ transport: 'A4HK900123', verdict: 'fail', text: 'Fix pricing', owner: 'DEV1', released: '20261209 101500', titles: ['2 new high findings', 'GOV-004'] }] });
+  assert.equal(g.length, 1);
+  assert.equal(g[0].label, '$(error) A4HK900123');
+  assert.equal(g[0].description, 'FAIL · Fix pricing · DEV1 · 20261209 101500');
+  assert.equal(g[0].detail, '2 new high findings; GOV-004');
+  assert.deepEqual(gateItems({ error: 'x' }), []);
+  assert.equal(gatePage(c, 'DEV', 'A4HK900123'), 'https://z.example/web/ERP/DEV/view/landscape?tab=gate&request=A4HK900123&land=ERP');
+  const a = pullArgs(c, 'QAS', dir);
+  assert.deepEqual(a.slice(0, 7), ['server-pull', '--server', 'https://z.example', '--landscape', 'ERP', '--system', 'QAS']);
+  assert.ok(!a.some((x) => x.includes('secret')));
+});
+
+test('viewer: the object of a file name, the address of a view, the URL zray view prints', () => {
+  assert.deepEqual(objectOfFile('/x/zcl_create_dmo_packages.clas.abap'), { type: 'CLAS', name: 'ZCL_CREATE_DMO_PACKAGES' });
+  assert.deepEqual(objectOfFile('(acme)zr_x.prog.abap'), { type: 'PROG', name: '/ACME/ZR_X' });
+  assert.deepEqual(objectOfFile('zi_x.ddls.acds'), { type: 'DDLS', name: 'ZI_X' });
+  assert.deepEqual(objectOfFile('zcl_x.clas.locals_imp.abap'), { type: 'CLAS', name: 'ZCL_X' });
+  assert.deepEqual(objectOfFile('C:/s/src/P/ZCL_X=========CM001.abap'), { type: '-', name: 'ZCL_X' });
+  assert.deepEqual(objectOfFile('Z_BADI_CHECK.abap'), { type: '-', name: 'Z_BADI_CHECK' });
+  const o = { type: 'CLAS', name: '/ACME/CL_X' };
+  assert.equal(viewPath('diagram', o), 'object/CLAS//ACME/CL_X?tab=diagram');
+  assert.equal(viewPath('object', o), 'object/CLAS//ACME/CL_X');
+  assert.equal(viewPath('graph', o), 'impact?object=CLAS%2F%2FACME%2FCL_X');
+  assert.equal(viewPath('runs'), 'runs');
+  assert.equal(viewerUrl('zray view: http://127.0.0.1:61234/\n'), 'http://127.0.0.1:61234/');
+  assert.equal(viewerUrl('zray view: indexing'), undefined);
+  const page = framePage('http://127.0.0.1:1/object/CLAS/X?a=1&b="', 'http://127.0.0.1:1', 'Zray: X');
+  assert.ok(page.includes("frame-src http://127.0.0.1:1;") && page.includes('&amp;b=&quot;') && !page.includes('<script'));
 });

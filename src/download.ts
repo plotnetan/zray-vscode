@@ -14,6 +14,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Destination, isDownloaded, readDestinations, systemFolder, sysArgs } from './destinations';
 import { describeEvent, runZray } from './run';
+import { pullArgs, ServerConfig, serverSystem, writeServerFile } from './server';
 
 /** The items of a delta refetch: the system, the object list, the sources, CDS. */
 export const DELTA_ITEMS = 'sys,obj,src,cds';
@@ -21,6 +22,10 @@ export const DELTA_ITEMS = 'sys,obj,src,cds';
 export interface DownloadHost {
   binary(): Promise<string>;
   cacheDir(): string;
+  /** The zray server's settings, when set: the code comes from its store instead of the system */
+  server(): ServerConfig | undefined;
+  /** zray's environment (with the server's token) */
+  env(bin: string): Promise<NodeJS.ProcessEnv>;
   log: vscode.OutputChannel;
   state: vscode.Memento;
   /** The downloads changed: the language server starts again with the new folders */
@@ -113,6 +118,47 @@ async function ensureLogin(host: DownloadHost, bin: string, d: Destination, sys:
   return false;
 }
 
+/** Pull a system's code and the server's last analysis from the zray server (`zray server-pull`): nothing is asked
+ * of SAP. Only changed files are fetched, so it is always a delta. */
+async function pullSystem(host: DownloadHost, srv: ServerConfig, d: Destination): Promise<void> {
+  const folder = systemFolder(host.cacheDir(), d);
+  const system = serverSystem(srv, d.systemId);
+  if (writeServerFile(folder, srv, system) === 'unreadable') {
+    void vscode.window.showWarningMessage(`Zray: ${path.join(folder, 'zray.json')} is not plain JSON: name the zray server there ("server": { "url", "landscape", "system" }).`);
+  }
+  const bin = await host.binary();
+  const env = await host.env(bin);
+  if (!env.ZRAY_SERVER_TOKEN) {
+    const a = await vscode.window.showWarningMessage(
+      `Zray: no access token for ${srv.url} yet (get one at ${srv.url}/web/tokens).`,
+      'Set token',
+    );
+    if (a) await vscode.commands.executeCommand('zray.server.setToken');
+    return;
+  }
+  await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Notification, title: `Zray: ${d.systemId} from ${srv.url}`, cancellable: true },
+    async (progress, token) => {
+      progress.report({ message: `pulling ${srv.landscape} / ${system}` });
+      const args = pullArgs(srv, system, folder);
+      host.log.appendLine(`zray ${args.join(' ')}`);
+      const started = Date.now();
+      const r = await runZray(bin, args, { cancel: token, env, onLine: (l) => host.log.appendLine(l) });
+      if (token.isCancellationRequested) return;
+      if (r.code !== 0) {
+        const msg = /401|403|token/i.test(r.stderr) ? 'the server refused the token' : lastLine(r.stderr);
+        void vscode.window.showErrorMessage(`Zray: the pull of ${d.systemId} failed: ${msg}`, 'Show output').then((a) => {
+          if (a) host.log.show();
+        });
+        return;
+      }
+      host.log.appendLine(`${d.systemId}: pulled ${lastLine(r.stdout)} in ${((Date.now() - started) / 1000).toFixed(0)} s`);
+      await host.downloaded();
+      void vscode.window.showInformationMessage(`Zray: ${d.systemId} is up to date with ${srv.url}.`);
+    },
+  );
+}
+
 function lastLine(s: string): string {
   return s.trim().split(/\r?\n/).pop() ?? s;
 }
@@ -121,6 +167,8 @@ function lastLine(s: string): string {
 export async function downloadSystem(host: DownloadHost, ask: 'first' | 'refetch'): Promise<void> {
   const d = await pickDestination(ask === 'first' ? 'The system to download' : 'The system to refetch');
   if (!d) return;
+  const srv = host.server();
+  if (srv) return pullSystem(host, srv, d);
   if (d.protocol !== 'rfc' && !d.url) {
     void vscode.window.showWarningMessage(`Zray: ${d.id} is not an on-premise system; downloading its code is not supported yet.`);
     return;

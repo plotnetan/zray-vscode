@@ -2,7 +2,7 @@
   "name": "zray",
   "displayName": "Zray for ABAP",
   "description": "Zray's ABAP findings, fixes and views beside SAP's ABAP Development Tools for VS Code, or on abapGit folders.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "zray",
   "license": "MIT",
   "repository": {
@@ -55,6 +55,11 @@
         "category": "Zray"
       },
       {
+        "command": "zray.server.setToken",
+        "title": "Set the zray server's access token",
+        "category": "Zray"
+      },
+      {
         "command": "zray.restart",
         "title": "Restart the language server",
         "category": "Zray"
@@ -75,6 +80,41 @@
         "title": "Show or hide SAP's ATC results",
         "category": "Zray",
         "icon": "$(filter)"
+      },
+      {
+        "command": "zray.view.object",
+        "title": "Show the object in Zray's viewer",
+        "category": "Zray"
+      },
+      {
+        "command": "zray.view.diagram",
+        "title": "Show the class diagram (UML)",
+        "category": "Zray"
+      },
+      {
+        "command": "zray.view.whereUsed",
+        "title": "Show where the object is used",
+        "category": "Zray"
+      },
+      {
+        "command": "zray.view.graph",
+        "title": "Show the dependency graph",
+        "category": "Zray"
+      },
+      {
+        "command": "zray.view.runs",
+        "title": "Show the saved runs and the quality gate",
+        "category": "Zray"
+      },
+      {
+        "command": "zray.view.dashboard",
+        "title": "Show the dashboard",
+        "category": "Zray"
+      },
+      {
+        "command": "zray.gate.show",
+        "title": "Show the request gate verdicts (zray server)",
+        "category": "Zray"
       }
     ],
     "viewsContainers": {
@@ -112,6 +152,28 @@
           "when": "view == zray.findings",
           "group": "navigation@2"
         }
+      ],
+      "editor/context": [
+        {
+          "command": "zray.view.object",
+          "when": "resourceScheme == abap || editorLangId == abap",
+          "group": "zray@1"
+        },
+        {
+          "command": "zray.view.diagram",
+          "when": "resourceScheme == abap || editorLangId == abap",
+          "group": "zray@2"
+        },
+        {
+          "command": "zray.view.whereUsed",
+          "when": "resourceScheme == abap || editorLangId == abap",
+          "group": "zray@3"
+        },
+        {
+          "command": "zray.view.graph",
+          "when": "resourceScheme == abap || editorLangId == abap",
+          "group": "zray@4"
+        }
       ]
     },
     "mcpServerDefinitionProviders": [
@@ -145,6 +207,37 @@
           "type": "boolean",
           "default": true,
           "description": "Show Zray's findings on the documents of SAP's ABAP Development Tools for VS Code."
+        },
+        "zray.server.url": {
+          "type": "string",
+          "default": "",
+          "description": "A company's zray server (https://zray.corp.example). With it and a landscape, each system's code and the server's analysis come from the server's store (zray server-pull), not from SAP. The access token: command 'Zray: Set the zray server's access token'."
+        },
+        "zray.server.landscape": {
+          "type": "string",
+          "default": "",
+          "description": "The landscape id on the zray server."
+        },
+        "zray.server.system": {
+          "type": "string",
+          "default": "DEV",
+          "description": "The landscape's system for SAP systems not named in zray.server.systems."
+        },
+        "zray.server.systems": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The landscape's system for a SAP system ID, e.g. { \"D01\": \"DEV\", \"Q01\": \"QAS\" }."
+        },
+        "zray.productionSystems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "SAP system IDs of production systems: a badge in the status bar while one of their objects is open (also the zray server's system PRD)."
         },
         "zray.findings.showAtc": {
           "type": "boolean",
