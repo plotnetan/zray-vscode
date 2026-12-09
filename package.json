@@ -1,0 +1,181 @@
+{
+  "name": "zray",
+  "displayName": "Zray for ABAP",
+  "description": "Zray's ABAP findings, fixes and views beside SAP's ABAP Development Tools for VS Code, or on abapGit folders.",
+  "version": "0.1.0",
+  "publisher": "zray",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/plotnetan/zray-vscode"
+  },
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "keywords": [
+    "abap",
+    "sap",
+    "adt",
+    "abapgit",
+    "code quality"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onFileSystem:abap",
+    "onLanguage:abap",
+    "workspaceContains:**/*.abap",
+    "workspaceContains:**/.zray/start.json"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "abap",
+        "aliases": [
+          "ABAP",
+          "abap"
+        ],
+        "extensions": [
+          ".abap"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "zray.download",
+        "title": "Download the system's code for Zray",
+        "category": "Zray"
+      },
+      {
+        "command": "zray.refetch",
+        "title": "Refetch the system's code (delta or full)",
+        "category": "Zray"
+      },
+      {
+        "command": "zray.restart",
+        "title": "Restart the language server",
+        "category": "Zray"
+      },
+      {
+        "command": "zray.showOutput",
+        "title": "Show the output",
+        "category": "Zray"
+      },
+      {
+        "command": "zray.findings.refresh",
+        "title": "Refresh",
+        "category": "Zray",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "zray.findings.toggleAtc",
+        "title": "Show or hide SAP's ATC results",
+        "category": "Zray",
+        "icon": "$(filter)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "zray",
+          "title": "Zray",
+          "icon": "$(telescope)"
+        }
+      ]
+    },
+    "views": {
+      "zray": [
+        {
+          "id": "zray.findings",
+          "name": "Findings"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "zray.findings",
+        "contents": "No findings in the open documents.\nFor findings across objects, download the system's code once:\n[Download the system's code](command:zray.download)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "zray.findings.toggleAtc",
+          "when": "view == zray.findings",
+          "group": "navigation@1"
+        },
+        {
+          "command": "zray.findings.refresh",
+          "when": "view == zray.findings",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "zray.mcp",
+        "label": "Zray"
+      }
+    ],
+    "configuration": {
+      "title": "Zray",
+      "properties": {
+        "zray.binary.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "The zray binary. Empty: `zray` on the PATH, else the release of `zray.manifestUrl`, downloaded and checked against its SHA-256."
+        },
+        "zray.manifestUrl": {
+          "type": "string",
+          "default": "https://github.com/plotnetan/zray-zed/releases/latest/download/manifest.json",
+          "scope": "machine",
+          "description": "The release manifest the binary is downloaded from (a company can name its own). Empty: never download."
+        },
+        "zray.cacheDir": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Where the downloaded code of each SAP system is kept (a folder per system and client). Empty: the extension's storage on this computer."
+        },
+        "zray.companion.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Zray's findings on the documents of SAP's ABAP Development Tools for VS Code."
+        },
+        "zray.findings.showAtc": {
+          "type": "boolean",
+          "default": true,
+          "description": "The findings view also lists SAP's ATC results (source `ATC`)."
+        },
+        "zray.lsp": {
+          "type": "object",
+          "default": {},
+          "description": "Options for `zray lsp` (its initialization options, as in `zray.json`): minSeverity, rules, release, server, ..."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node esbuild.mjs --tests && node --test \"out/unit/*.test.js\"",
+    "test:vscode": "node esbuild.mjs --tests && node out/runVscode.js",
+    "package": "node esbuild.mjs --production && vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.101.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "~5.9.3"
+  }
+}
