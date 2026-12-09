@@ -21,8 +21,9 @@ import {
 import { resolveBinary } from './binary';
 import { isDownloaded, readDestinations, systemFolder } from './destinations';
 import { downloadSystem } from './download';
-import { GateItem, gateItems, gatePage, hasServerFile, serverConfig, serverSystem, writeServerFile } from './server';
+import { contextState, describeContext, GateItem, gateItems, gatePage, hasServerFile, mcpUrl, serverConfig, serverSystem, writeServerFile } from './server';
 import { FindingsView } from './findings';
+import { GROUP_BYS, GroupBy } from './grouping';
 import { framePage, objectOfFile, ObjectRef, startViewer, View, Viewer, viewPath } from './viewer';
 
 const SAP_EXTENSION = 'SAPSE.adt-vscode';
@@ -80,10 +81,15 @@ function server() {
 
 const TOKEN = 'zray.serverToken';
 
-/** The environment of zray: itself, and the zray server's token (SecretStorage). */
+/** The zray server's token: VS Code's secret storage, else ZRAY_SERVER_TOKEN of VS Code's environment (as zray). */
+async function serverToken(): Promise<string | undefined> {
+  return (await ctx.secrets.get(TOKEN)) || process.env.ZRAY_SERVER_TOKEN?.trim() || undefined;
+}
+
+/** The environment of zray: itself, and the zray server's token. */
 async function zrayEnv(bin: string): Promise<NodeJS.ProcessEnv> {
   const env: NodeJS.ProcessEnv = { ...process.env, ZRAY_SELF: bin };
-  const token = await ctx.secrets.get(TOKEN);
+  const token = await serverToken();
   if (token) env.ZRAY_SERVER_TOKEN = token;
   return env;
 }
@@ -189,11 +195,13 @@ async function restart(): Promise<void> {
 function updateStatus(): void {
   const s = systems();
   const running = [companion && 'beside SAP', standalone && 'folders'].filter(Boolean).join(', ');
-  status.text = `$(telescope) Zray${s.length ? `: ${[...new Set(s.map((x) => path.basename(x.folder)))].join(', ')}` : ''}`;
+  const states = new Map(s.map((x) => [x.folder, contextState(x.folder)]));
+  const names = [...new Set(s.map((x) => `${states.get(x.folder)?.source === 'server' ? '$(cloud) ' : ''}${path.basename(x.folder)}`))];
+  status.text = `$(telescope) Zray${names.length ? `: ${names.join(', ')}` : ''}`;
   status.tooltip = new vscode.MarkdownString(
     `**Zray** ${running ? `(${running})` : '(not running)'}\n\n` +
       (s.length
-        ? s.map((x) => `- ${x.destination}: \`${x.folder}\``).join('\n')
+        ? s.map((x) => `- ${x.destination}: ${describeContext(states.get(x.folder)!)}, \`${x.folder}\``).join('\n')
         : sapPresent()
           ? 'No system downloaded: the findings of each object only. [Download the system\'s code](command:zray.download)'
           : ''),
@@ -212,16 +220,29 @@ function registerMcp(): void {
     lm.registerMcpServerDefinitionProvider('zray.mcp', {
       onDidChangeMcpServerDefinitions: changed.event,
       provideMcpServerDefinitions: async () => {
+        const defs: vscode.McpServerDefinition[] = [];
+        // the company's zray server: every system of the landscape, its runtime and its tools (Streamable HTTP)
+        const c = server();
+        const token = await serverToken();
+        if (c && token) {
+          defs.push(
+            new vscode.McpHttpServerDefinition(`Zray server (${c.landscape})`, vscode.Uri.parse(mcpUrl(c)), { Authorization: `Bearer ${token}` }),
+          );
+        }
         const folder = systems()[0]?.folder ?? fileFolders()[0]?.uri.fsPath;
-        if (!folder) return [];
+        if (!folder) return defs;
         let bin: string;
         try {
           bin = await binary();
         } catch {
-          return [];
+          return defs;
         }
         const env = await zrayEnv(bin);
-        return [new vscode.McpStdioServerDefinition('Zray', bin, ['mcp', folder], { ZRAY_SELF: bin, ...(env.ZRAY_SERVER_TOKEN ? { ZRAY_SERVER_TOKEN: env.ZRAY_SERVER_TOKEN } : {}) })];
+        defs.push(
+          new vscode.McpStdioServerDefinition('Zray', bin, ['mcp', folder], { ZRAY_SELF: bin, ...(env.ZRAY_SERVER_TOKEN ? { ZRAY_SERVER_TOKEN: env.ZRAY_SERVER_TOKEN } : {}) }),
+        );
+        log.appendLine(`MCP servers: ${defs.map((d) => (d instanceof vscode.McpHttpServerDefinition ? `${d.label} ${d.uri.toString()}` : `${d.label} (zray mcp ${folder})`)).join(', ')}`);
+        return defs;
       },
     }) as vscode.Disposable,
     changed,
@@ -257,7 +278,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(log, status, production);
   fs.mkdirSync(context.globalStorageUri.fsPath, { recursive: true });
 
-  const findings = new FindingsView(() => config().get<boolean>('findings.showAtc', true));
+  const findings = new FindingsView(
+    () => config().get<boolean>('findings.showAtc', true),
+    () => {
+      const g = config().get<string>('findings.groupBy', 'object');
+      return (GROUP_BYS as string[]).includes(g) ? (g as GroupBy) : 'object';
+    },
+  );
   context.subscriptions.push(
     vscode.window.registerTreeDataProvider('zray.findings', findings),
     vscode.languages.onDidChangeDiagnostics(() => findings.refresh()),
@@ -265,6 +292,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand('zray.findings.toggleAtc', async () => {
       await config().update('findings.showAtc', !config().get<boolean>('findings.showAtc', true), vscode.ConfigurationTarget.Global);
       findings.refresh();
+    }),
+    vscode.commands.registerCommand('zray.findings.groupBy', async () => {
+      const now = config().get<string>('findings.groupBy', 'object');
+      const labels: Record<GroupBy, string> = { object: 'Object', package: 'Package, then object', rule: 'Rule' };
+      const pick = await vscode.window.showQuickPick(
+        GROUP_BYS.map((g) => ({ label: labels[g], description: g === now ? 'now' : undefined, g })),
+        { title: 'Zray: group the findings by' },
+      );
+      if (pick) await config().update('findings.groupBy', pick.g, vscode.ConfigurationTarget.Global);
     }),
     vscode.commands.registerCommand('zray.restart', restart),
     vscode.commands.registerCommand('zray.showOutput', () => log.show()),
@@ -281,6 +317,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (t === undefined) return;
       if (t.trim()) await ctx.secrets.store(TOKEN, t.trim());
       else await ctx.secrets.delete(TOKEN);
+      mcpChanged();
       await restart();
     }),
     vscode.commands.registerCommand('zray.gate.show', showGate),
@@ -297,12 +334,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (['zray.binary.path', 'zray.manifestUrl', 'zray.cacheDir', 'zray.companion.enabled', 'zray.lsp', 'zray.server'].some((k) => e.affectsConfiguration(k))) {
         void restart();
       }
-      if (e.affectsConfiguration('zray.findings.showAtc')) findings.refresh();
+      if (e.affectsConfiguration('zray.server')) mcpChanged();
+      if (e.affectsConfiguration('zray.findings.showAtc') || e.affectsConfiguration('zray.findings.groupBy')) findings.refresh();
       if (e.affectsConfiguration('zray.productionSystems') || e.affectsConfiguration('zray.server')) updateProductionBadge();
     }),
   );
   registerMcp();
   updateProductionBadge();
+  // the analysis' time in the status bar follows the language server's pulls and the refetches
+  const tick = setInterval(() => status.text && updateStatus(), 60_000);
+  context.subscriptions.push({ dispose: () => clearInterval(tick) });
   await startAll();
 }
 
@@ -390,7 +431,7 @@ async function showGate(): Promise<void> {
     void vscode.window.showWarningMessage('Zray: the request gate is on a zray server: set zray.server.url and zray.server.landscape.');
     return;
   }
-  const token = await ctx.secrets.get(TOKEN);
+  const token = await serverToken();
   if (!token) {
     const a = await vscode.window.showWarningMessage(`Zray: no access token for ${c.url} yet.`, 'Set token');
     if (a) await vscode.commands.executeCommand('zray.server.setToken');

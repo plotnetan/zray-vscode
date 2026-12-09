@@ -10,8 +10,33 @@ import { binaryName, download, newestLocal, platformKey, sha256 } from '../../sr
 import { destinationOfPath, parseDestinations, systemFolder, sysArgs } from '../../src/destinations';
 import { describeEvent } from '../../src/run';
 import { extractFromZip, listZip } from '../../src/unzip';
-import { gateItems, gatePage, hasServerFile, pullArgs, serverConfig, serverSystem, writeServerFile } from '../../src/server';
+import { contextState, describeContext, gateItems, gatePage, hasServerFile, mcpUrl, pullArgs, serverConfig, serverSystem, writeServerFile } from '../../src/server';
 import { framePage, objectOfFile, viewerUrl, viewPath } from '../../src/viewer';
+import { group, packageOf } from '../../src/grouping';
+
+test('findings view: the package of a document, groups by object, package and rule', () => {
+  const sap = '/repotree-v1/A4H_001_DEVELOPER_EN/System%20Library/Z_BADI_CHECK/Source%20Code%20Library/Programs/Z_BADI_CHECK/z_badi_check.prog.abap';
+  assert.equal(packageOf(sap, 'abap'), 'Z_BADI_CHECK');
+  assert.equal(packageOf('/repotree-v1/D/Local%20Objects/Programs/ZX/zx.prog.abap', 'abap'), '$TMP');
+  assert.equal(packageOf('/c:/sys/A4H-001/src/Z_FLIGHT_REF_PREP/ZCL_E1_TRN====CM001.abap', 'file'), 'Z_FLIGHT_REF_PREP');
+  assert.equal(packageOf('/c:/repo/zpkg/zcl_x.clas.abap', 'file'), 'ZPKG');
+  const e = (key: string, path: string, rule: string) => ({ key, path, scheme: 'abap', rule, item: rule });
+  const entries = [
+    e('a', sap, 'CONV-007'),
+    e('a', sap, 'DEAD-002'),
+    e('b', '/repotree-v1/D/System%20Library/Z_FLIGHT_REF_PREP/Source%20Code%20Library/Classes/ZCL_E1_TRN/zcl_e1_trn.clas.abap', 'CONV-007'),
+  ];
+  const byObject = group(entries, 'object');
+  assert.deepEqual(byObject.map((g) => [g.label, g.count]), [['CLAS ZCL_E1_TRN', 1], ['PROG Z_BADI_CHECK', 2]]);
+  const byPackage = group(entries, 'package');
+  assert.deepEqual(byPackage.map((g) => [g.label, g.count, g.groups.map((x) => x.label)]), [
+    ['Z_BADI_CHECK', 2, ['PROG Z_BADI_CHECK']],
+    ['Z_FLIGHT_REF_PREP', 1, ['CLAS ZCL_E1_TRN']],
+  ]);
+  const byRule = group(entries, 'rule');
+  assert.deepEqual(byRule.map((g) => [g.label, g.count, g.items.length]), [['CONV-007', 2, 2], ['DEAD-002', 1, 1]]);
+  assert.equal(new Set([...byObject, ...byPackage, ...byPackage.flatMap((g) => g.groups), ...byRule].map((g) => g.id)).size, 8, 'ids are unique');
+});
 
 /** SAP's destinations file as its wizard writes it (Phase 0, A4H). */
 const A4H = JSON.stringify({
@@ -179,10 +204,21 @@ test('server: settings, system per SAP system, zray.json without the token', () 
   const g = gateItems({ results: [{ transport: 'A4HK900123', verdict: 'fail', text: 'Fix pricing', owner: 'DEV1', released: '20261209 101500', titles: ['2 new high findings', 'GOV-004'] }] });
   assert.equal(g.length, 1);
   assert.equal(g[0].label, '$(error) A4HK900123');
-  assert.equal(g[0].description, 'FAIL · Fix pricing · DEV1 · 20261209 101500');
+  assert.equal(g[0].description, 'FAIL · Fix pricing · DEV1 · 2026-12-09 10:15');
+  assert.equal(gateItems({ results: [{ transport: 'T', verdict: 'pass', text: 'x', owner: '***', released: '20261208 160003' }] })[0].description, 'PASS · x · 2026-12-08 16:00');
   assert.equal(g[0].detail, '2 new high findings; GOV-004');
   assert.deepEqual(gateItems({ error: 'x' }), []);
   assert.equal(gatePage(c, 'DEV', 'A4HK900123'), 'https://z.example/web/ERP/DEV/view/landscape?tab=gate&request=A4HK900123&land=ERP');
+  assert.equal(mcpUrl(c), 'https://z.example/mcp/ERP');
+  // the context of a folder: the server's, a download's, or none; with the analysis' time
+  assert.deepEqual(contextState(dir), { source: 'server', analyzed: undefined, url: 'https://z.example' });
+  const dl = fs.mkdtempSync(path.join(os.tmpdir(), 'zray-dl-'));
+  assert.equal(describeContext(contextState(dl)), 'nothing downloaded');
+  fs.mkdirSync(path.join(dl, '.zray', 'run'), { recursive: true });
+  fs.writeFileSync(path.join(dl, '.zray', 'run', 'files.jsonl'), '');
+  const t = new Date('2026-12-09T10:15:00Z');
+  fs.utimesSync(path.join(dl, '.zray', 'run', 'files.jsonl'), t, t);
+  assert.equal(describeContext(contextState(dl)), 'download (analysis 2026-12-09 10:15 UTC)');
   const a = pullArgs(c, 'QAS', dir);
   assert.deepEqual(a.slice(0, 7), ['server-pull', '--server', 'https://z.example', '--landscape', 'ERP', '--system', 'QAS']);
   assert.ok(!a.some((x) => x.includes('secret')));

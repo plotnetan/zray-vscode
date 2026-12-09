@@ -115,6 +115,12 @@
         "command": "zray.gate.show",
         "title": "Show the request gate verdicts (zray server)",
         "category": "Zray"
+      },
+      {
+        "command": "zray.findings.groupBy",
+        "title": "Group the findings by object, package or rule",
+        "category": "Zray",
+        "icon": "$(list-tree)"
       }
     ],
     "viewsContainers": {
@@ -151,6 +157,11 @@
           "command": "zray.findings.refresh",
           "when": "view == zray.findings",
           "group": "navigation@2"
+        },
+        {
+          "command": "zray.findings.groupBy",
+          "when": "view == zray.findings",
+          "group": "navigation@0"
         }
       ],
       "editor/context": [
@@ -243,6 +254,21 @@
           "type": "boolean",
           "default": true,
           "description": "The findings view also lists SAP's ATC results (source `ATC`)."
+        },
+        "zray.findings.groupBy": {
+          "type": "string",
+          "enum": [
+            "object",
+            "package",
+            "rule"
+          ],
+          "default": "object",
+          "enumDescriptions": [
+            "one group per object (document)",
+            "by package, then object",
+            "by rule, most findings first"
+          ],
+          "description": "How the findings view groups the findings."
         },
         "zray.lsp": {
           "type": "object",

@@ -94,12 +94,16 @@ export function gateItems(answer: unknown): GateItem[] {
     const verdict = String(r.verdict ?? '');
     const transport = String(r.transport ?? '');
     const titles = Array.isArray(r.titles) ? r.titles.map(String) : [];
-    const released = typeof r.released === 'string' ? r.released : '';
+    // `20261208 160003` -> `2026-12-08 16:00`; the owner when the server shows it (it masks it as `***` otherwise)
+    const raw = typeof r.released === 'string' ? r.released : '';
+    const m = /^(\d{4})(\d{2})(\d{2}) (\d{2})(\d{2})/.exec(raw);
+    const released = m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : raw;
+    const owner = typeof r.owner === 'string' && !/^\**$/.test(r.owner) ? r.owner : '';
     return {
       transport,
       verdict,
       label: `${icon[verdict] ?? ''} ${transport}`.trim(),
-      description: [verdict.toUpperCase(), String(r.text ?? ''), r.owner ? String(r.owner) : '', released].filter(Boolean).join(' · '),
+      description: [verdict.toUpperCase(), String(r.text ?? ''), owner, released].filter(Boolean).join(' · '),
       detail: titles.join('; '),
     };
   });
@@ -109,4 +113,43 @@ export function gateItems(answer: unknown): GateItem[] {
 export function gatePage(c: ServerConfig, system: string, transport: string): string {
   const q = new URLSearchParams({ tab: 'gate', request: transport, land: c.landscape });
   return `${c.url}/web/${encodeURIComponent(c.landscape)}/${encodeURIComponent(system)}/view/landscape?${q}`;
+}
+
+/** The server's MCP endpoint of the landscape (Streamable HTTP; the token as a bearer). */
+export function mcpUrl(c: ServerConfig): string {
+  return `${c.url}/mcp/${encodeURIComponent(c.landscape)}`;
+}
+
+export interface ContextState {
+  /** `server`: the zray server fills the folder; `download`: Zray's extraction did; `none`: nothing yet */
+  source: 'server' | 'download' | 'none';
+  /** when its analysis was written (`.zray/run/files.jsonl`) */
+  analyzed?: Date;
+  /** the server's address, for `server` */
+  url?: string;
+}
+
+/** Where a system folder's context comes from, and the time of its analysis. */
+export function contextState(folder: string): ContextState {
+  let analyzed: Date | undefined;
+  try {
+    analyzed = fs.statSync(path.join(folder, '.zray', 'run', 'files.jsonl')).mtime;
+  } catch {
+    /* not analyzed yet */
+  }
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(folder, 'zray.json'), 'utf8')) as { server?: { url?: unknown } };
+    if (v.server && typeof v.server === 'object') return { source: 'server', analyzed, url: String(v.server.url ?? '') };
+  } catch {
+    /* no zray.json or not JSON */
+  }
+  return { source: analyzed || fs.existsSync(path.join(folder, 'src')) ? 'download' : 'none', analyzed };
+}
+
+/** A context state in a few words: "zray server https://z (analysis 2026-12-09 10:15)", "download (analysis ...)". */
+export function describeContext(s: ContextState): string {
+  const when = s.analyzed ? ` (analysis ${s.analyzed.toISOString().slice(0, 16).replace('T', ' ')} UTC)` : ' (no analysis yet)';
+  if (s.source === 'server') return `zray server ${s.url ?? ''}${when}`;
+  if (s.source === 'download') return `download${when}`;
+  return 'nothing downloaded';
 }
